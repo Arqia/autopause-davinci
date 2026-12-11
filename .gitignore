@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+autopause.pid
+autopause.stop
+autopause.log
+autopause.log.1
