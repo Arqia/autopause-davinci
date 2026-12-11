@@ -8,7 +8,9 @@ daemon was the one that paused it.
 Known limitations of the audio signal (accepted in design):
   - Playback with no audible output (silent timeline section, muted tracks,
     video-only preview) does not trigger a pause.
-  - Scrubbing with audio scrubbing enabled produces audio and triggers.
+  - Mouse-drag scrubbing is detected (scrub_detector) and suppressed, but
+    scrubbing by other means (keyboard shuttle/stepping) still produces
+    audio and therefore triggers.
   - Quiet passages longer than RESUME_DELAY resume Spotify mid-playback.
 
 Lifecycle: launched manually (run_autopause.bat), tray icon is the control.
@@ -34,6 +36,7 @@ from daemon_studio import (
     _pid_alive,
     _setup_logging,
 )
+from scrub_detector import ScrubGestureDetector
 from spotify_control import SpotifyController
 
 log = logging.getLogger("autopause.free")
@@ -88,18 +91,21 @@ class AudioActivityDetector:
 
 class AudioMonitor(threading.Thread):
     def __init__(self, spotify: SpotifyController, meter: AudioMeter,
-                 shutdown: threading.Event, status: StatusHolder):
+                 shutdown: threading.Event, status: StatusHolder,
+                 scrub_detector=None):
         super().__init__(name="audio-monitor", daemon=True)
         self.spotify = spotify
         self.meter = meter
         self.shutdown = shutdown
         self.status = status
+        self.scrub_detector = scrub_detector
         self.detector = AudioActivityDetector()
         self.we_paused = False
         self.resume_deadline = None
         self._seen_resolve = False
         self._gone_run = 0
         self._fail_streak = 0
+        self._scrub_suppressed = False
 
     # -- Spotify actions (same conditional semantics as the Studio daemon) --
 
@@ -206,14 +212,34 @@ class AudioMonitor(threading.Thread):
                     log.info("Resolve.exe audio session gone; shutting down")
                     break
 
-            sample_peak = peak if found else None
-            for event in self.detector.feed_peak(sample_peak):
-                if event == "audio_start":
-                    self._on_audio_start()
-                elif event == "audio_stop":
-                    self._on_audio_stop(time.monotonic())
+            if self.scrub_detector is not None:
+                self.scrub_detector.poll_now(time.monotonic())
+            self._process_peak(found, peak, time.monotonic())
 
             self.shutdown.wait(POLL_INTERVAL)
+
+    def _process_peak(self, found: bool, peak: float, now: float):
+        """Feed one meter sample into the detector, honoring scrub suppression.
+
+        While a scrubbing drag is active in Resolve, samples count as
+        silence: scrub audio can neither pause Spotify, and if playback
+        audio had paused it, the scrub transition resumes it like a stop.
+        """
+        suppressed = bool(self.scrub_detector is not None
+                          and self.scrub_detector.is_active(now))
+        if suppressed != self._scrub_suppressed:
+            self._scrub_suppressed = suppressed
+            if suppressed:
+                self.status.set("Scrubbing in Resolve (Spotify untouched)")
+                log.info("scrubbing detected: audio ignored for pause logic")
+            else:
+                log.info("scrubbing ended: audio monitoring resumed")
+        sample_peak = None if (suppressed or not found) else peak
+        for event in self.detector.feed_peak(sample_peak):
+            if event == "audio_start":
+                self._on_audio_start()
+            elif event == "audio_stop":
+                self._on_audio_stop(now)
 
 
 def main(argv=None) -> int:
@@ -244,7 +270,9 @@ def main(argv=None) -> int:
 
     shutdown = threading.Event()
     status = StatusHolder()
-    monitor = AudioMonitor(SpotifyController(), AudioMeter(), shutdown, status)
+    scrub_detector = ScrubGestureDetector()
+    monitor = AudioMonitor(SpotifyController(), AudioMeter(), shutdown, status,
+                           scrub_detector=scrub_detector)
     monitor.start()
     try:
         if args.no_tray:

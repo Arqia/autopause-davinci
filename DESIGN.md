@@ -37,7 +37,7 @@ sedang tidak diputar.
 | Sinyal | Peak meter audio per-proses WASAPI untuk `Resolve.exe` | Perubahan `GetCurrentTimecode()` via `scriptapp("Resolve")` |
 | Definisi “playing” | Audio Resolve ≥ threshold pada 2 sampel berurutan | Playhead bergerak kontinu pada kecepatan playback wajar |
 | Resume | Saat sunyi terdeteksi (2 sampel), tanpa jeda tambahan | Saat playhead berhenti terdeteksi, tanpa jeda tambahan |
-| Kelemahan | Playback bisu tidak terpicu; scrubbing bersuara ikut terpicu; jeda sunyi di timeline terlihat seperti stop | Scrubbing pelan secepat playback bisa terbaca sebagai play |
+| Kelemahan | Playback bisu tidak terpicu; scrubbing keyboard ikut terpicu (drag mouse disupresi, lihat bawah); jeda sunyi di timeline terlihat seperti stop | Scrubbing pelan secepat playback bisa terbaca sebagai play |
 
 Keduanya berbagi: kontrol Spotify, logika resume kondisional, tray icon,
 pid/stop file, dan konvensi penghentian bersih.
@@ -57,6 +57,14 @@ pid/stop file, dan konvensi penghentian bersih.
   Mengembalikan jeda = ubah satu konstanta (`2.0`) di kedua daemon.
 - **Tidak pernah me-launch Spotify.** Bila tidak berjalan/status tidak
   diketahui, daemon diam dan mencatat ke log.
+- **Scrubbing drag mouse tidak mem-pause (jalur Free):** gestur
+  tekan-tahan + drag horizontal di jendela Resolve disampling dari thread
+  monitor (`GetForegroundWindow`/`GetAsyncKeyState`/`GetCursorPos` tiap
+  poll) dan menekan event audio selama gestur + linger 0,6 detik.
+  Pendekatan hook `WH_MOUSE_LL` dicoba pertama kali dan **dibuang** —
+  callback Python untuk setiap gerakan mouse membuat pointer pengguna
+  terasa delay; polling tidak menyentuh jalur input sama sekali.
+  Scrubbing keyboard (panah/shuttle) tidak disupresi.
 - **Scope:** hanya Spotify desktop; semua halaman Resolve (jalur Studio);
   render/export tidak memicu.
 - **Lifecycle:** daemon Free dijalankan manual dari `run_autopause.bat`
@@ -78,6 +86,7 @@ Media-key sengaja tidak dipakai karena sifatnya toggle buta tanpa status.
 Free:   run_autopause.bat
           └─ daemon_free.py ── audio_meter.py (WASAPI, ctypes)
                 │                └─ peak sesi Resolve.exe
+                ├─ scrub_detector.py (polling gestur drag = supresi)
                 └─ spotify_control.py ── spotify_cli.exe / SMTC PowerShell
                 └─ TrayIcon (dibagi dengan jalur Studio) + log + pid/stop
 

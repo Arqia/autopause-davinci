@@ -50,7 +50,9 @@ memberitahukan jalur mana yang berlaku).
 
 - Playback **tanpa suara** (bagian timeline bisu, track di-mute, preview
   video saja) tidak memicu pause.
-- **Scrubbing yang bersuara** ikut memicu pause.
+- **Scrubbing dengan drag mouse tidak mem-pause Spotify** (deteksi gestur
+  drag di Resolve, lihat `scrub_detector.py`). Scrubbing via keyboard
+  (tombol panah/shuttle) tetap menghasilkan audio dan ikut terpicu.
 - Jeda sunyi di dalam timeline (antar-dialog, adegan sunyi) me-resume Spotify
   di tengah playback karena sekarang tanpa jeda tambahan; suara berikutnya
   langsung pause lagi. Bila ini mengganggu, naikkan `RESUME_DELAY` di
@@ -86,6 +88,7 @@ status selalu dibaca dulu supaya resume benar-benar kondisional.
 | `run_autopause.bat` | Launcher Free (pythonw, tanpa console) |
 | `daemon_free.py` | Daemon audio: WASAPI metering → pause/resume, tray, log |
 | `audio_meter.py` | Enumerasi sesi audio Windows per-proses via ctypes COM (stdlib) |
+| `scrub_detector.py` | Deteksi gestur scrubbing drag-mouse di Resolve via polling (supresi pause) |
 | `daemon_studio.py` | Daemon Studio: polling timecode via scripting API (+ tray bersama) |
 | `workspace_script\AutoPauseSpotify.py` | Toggle Workspace Scripts (Studio saja) |
 | `spotify_control.py` | Kontrol Spotify (CLI + fallback SMTC) |
